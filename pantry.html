@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pantry Plate</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- Background images -->
+<div class="food-bg">
+    <div class="food-slide active" style="background-image: url('https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1920&q=80')"></div>
+    <div class="food-slide" style="background-image: url('https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=1920&q=80')"></div>
+    <div class="food-slide" style="background-image: url('https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?w=1920&q=80')"></div>
+    <div class="food-slide" style="background-image: url('https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1920&q=80')"></div>
+    <div class="food-slide" style="background-image: url('https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1920&q=80')"></div>
+</div>
+<div class="bg-overlay"></div>
+
+<!-- Sidebar -->
+<aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+        <h2>Pantry <em>Plate</em></h2>
+        <button class="sidebar-close" onclick="toggleSidebar()" aria-label="Close sidebar">×</button>
+    </div>
+
+    <nav class="sidebar-nav">
+        <button class="nav-item active" onclick="showSidebarSection('favorites')">
+            Favorites
+            <span id="favCount" class="nav-count">0</span>
+        </button>
+    </nav>
+
+    <div id="favoritesSection" class="sidebar-section">
+        <p class="sidebar-label">Saved recipes</p>
+        <div id="favoritesList" class="favorites-list">
+            <p class="empty-favorites">No favorites yet. Save a recipe with the heart icon.</p>
+        </div>
+    </div>
+</aside>
+<div id="sidebarBackdrop" class="sidebar-backdrop hidden" onclick="toggleSidebar()"></div>
+
+<!-- Top bar -->
+<header class="topbar">
+    <button class="menu-btn" onclick="toggleSidebar()" aria-label="Open menu">☰</button>
+    <span class="topbar-brand">Pantry <span>Plate</span></span>
+    <button class="fav-toggle-btn" onclick="toggleSidebar()" aria-label="View favorites">
+        ♥ <span id="favCountTop">0</span>
+    </button>
+</header>
+
+<div class="main-container">
+    <header class="hero">
+    <p class="eyebrow">Cook from what you already have</p>
+    <div class="title-wrap">
+        <span class="title-icon" aria-hidden="true">🍽</span>
+        <h1 class="title">
+            Pantry <span class="title-accent">Plate</span>
+        </h1>
+        <span class="title-tag">your kitchen, your menu</span>
+    </div>
+    <p class="subtitle">Enter one ingredient, choose your preferences, and browse recipes worth making tonight.</p>
+    </header>
+
+    <div class="filters">
+        <div class="filter-group">
+            <label for="dietFilter">Diet</label>
+            <select id="dietFilter">
+                <option value="all">All</option>
+                <option value="veg">Vegetarian</option>
+                <option value="non-veg">Non-vegetarian</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="healthyFilter">Style</label>
+            <select id="healthyFilter">
+                <option value="all">All</option>
+                <option value="healthy">Healthy</option>
+                <option value="unhealthy">Indulgent</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="input-area">
+        <input type="text" id="itemInput" placeholder="e.g. potato, egg, mushroom, paneer">
+        <button id="generateBtn" onclick="generate()">Find recipes</button>
+    </div>
+        <p class="eyebrow" style="text-align:center; margin: 18px 0 8px;">Or tell me what you already have</p>
+    <div class="input-area">
+        <input type="text" id="haveInput" placeholder="e.g. potato, onion, tomato">
+        <button onclick="findWithWhatIHave()">What can I make?</button>
+    </div>
+
+    <div id="loading" class="loading hidden">Looking up recipes…</div>
+    <div id="result" class="results-grid"></div>
+
+    <p style="text-align:center; margin-top:48px; font-size:0.85rem; color:var(--ink-muted);">
+        Recipe search powered by <a href="https://spoonacular.com/food-api" target="_blank" rel="noopener" style="color:var(--accent);">spoonacular</a>
+    </p>
+</div>
+
+<!-- Recipe modal -->
+<div id="recipeModal" class="modal hidden">
+    <div class="modal-backdrop" onclick="closeRecipeModal()"></div>
+    <div class="modal-content">
+        <button class="modal-close" onclick="closeRecipeModal()" aria-label="Close">×</button>
+        <button id="modalFavBtn" class="modal-fav-btn" onclick="toggleFavoriteFromModal()">♡ Save</button>
+        <div id="modalBody"></div>
+    </div>
+</div>
+
+<script>
+const FAVORITES_KEY = "pantryPlateFavorites";
+let currentModalRecipe = null;
+let favorites = loadFavorites();
+
+// Escape text before putting it into HTML (recipes now come from an external API)
+function esc(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+// Calories can be a number or missing (API recipes sometimes have none)
+function kcalShort(recipe) {
+    return typeof recipe.calories === "number" ? `${recipe.calories} kcal` : "kcal n/a";
+}
+
+function kcalPerServing(recipe) {
+    return typeof recipe.calories === "number" ? `${recipe.calories} kcal per serving` : "Calories not available";
+}
+
+// Background slideshow
+const slides = document.querySelectorAll(".food-slide");
+let slideIndex = 0;
+setInterval(() => {
+    slides[slideIndex].classList.remove("active");
+    slideIndex = (slideIndex + 1) % slides.length;
+    slides[slideIndex].classList.add("active");
+}, 6000);
+
+document.getElementById("itemInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") generate();
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        closeRecipeModal();
+        closeSidebarIfOpen();
+    }
+});
+
+// ---------- Favorites ----------
+function loadFavorites() {
+    try {
+        return JSON.parse(localStorage.getItem(FAVORITES_KEY)) || [];
+    } catch {
+        return [];
+    }
+}
+
+function saveFavorites() {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+    renderFavoritesSidebar();
+    updateFavoriteCounts();
+}
+
+function recipeId(recipe) {
+    return recipe.name.toLowerCase().replace(/\s+/g, "-");
+}
+
+function isFavorite(recipe) {
+    const id = recipeId(recipe);
+    return favorites.some(f => recipeId(f) === id);
+}
+
+function toggleFavorite(recipe, e) {
+    if (e) e.stopPropagation();
+    const id = recipeId(recipe);
+
+    if (isFavorite(recipe)) {
+        favorites = favorites.filter(f => recipeId(f) !== id);
+    } else {
+        favorites.push(recipe);
+    }
+
+    saveFavorites();
+    refreshFavoriteButtons();
+}
+
+function toggleFavoriteFromModal() {
+    if (!currentModalRecipe) return;
+    toggleFavorite(currentModalRecipe);
+    updateModalFavButton();
+}
+
+function updateModalFavButton() {
+    const btn = document.getElementById("modalFavBtn");
+    if (!currentModalRecipe) return;
+    const saved = isFavorite(currentModalRecipe);
+    btn.textContent = saved ? "♥ Saved" : "♡ Save";
+    btn.classList.toggle("saved", saved);
+}
+
+function refreshFavoriteButtons() {
+    document.querySelectorAll(".fav-btn").forEach(btn => {
+        const name = btn.dataset.name;
+        const saved = favorites.some(f => f.name === name);
+        btn.textContent = saved ? "♥" : "♡";
+        btn.classList.toggle("saved", saved);
+    });
+    updateModalFavButton();
+}
+
+function updateFavoriteCounts() {
+    const count = favorites.length;
+    document.getElementById("favCount").textContent = count;
+    document.getElementById("favCountTop").textContent = count;
+}
+
+function renderFavoritesSidebar() {
+    const list = document.getElementById("favoritesList");
+
+    if (favorites.length === 0) {
+        list.innerHTML = `<p class="empty-favorites">No favorites yet. Save a recipe with the heart icon.</p>`;
+        return;
+    }
+
+    list.innerHTML = favorites.map((recipe, i) => `
+        <div class="favorite-item">
+            <button class="favorite-open" onclick="openFavoriteAt(${i})">
+                <strong>${esc(recipe.name)}</strong>
+                <span>${esc(recipe.total_time)} · ${esc(kcalShort(recipe))}</span>
+            </button>
+            <button class="favorite-remove" onclick="removeFavoriteAt(${i})" title="Remove">×</button>
+        </div>
+    `).join("");
+}
+
+function removeFavoriteAt(index) {
+    favorites.splice(index, 1);
+    saveFavorites();
+    refreshFavoriteButtons();
+}
+
+function openFavoriteAt(index) {
+    if (favorites[index]) openRecipeModal(favorites[index]);
+}
+
+// ---------- Sidebar ----------
+function toggleSidebar() {
+    document.getElementById("sidebar").classList.toggle("open");
+    document.getElementById("sidebarBackdrop").classList.toggle("hidden");
+}
+
+function closeSidebarIfOpen() {
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sidebarBackdrop").classList.add("hidden");
+}
+
+function showSidebarSection(section) {
+    // ready for more sections later
+    document.getElementById("favoritesSection").style.display = section === "favorites" ? "block" : "none";
+}
+
+// ---------- API ----------
+let currentServings = 1;
+
+// Shows recipe cards. Used by both search types.
+function showRecipes(recipes) {
+    const output = document.getElementById("result");
+    output.innerHTML = "";
+
+    recipes.forEach((recipe, i) => {
+        const card = document.createElement("article");
+        card.className = "recipe-card";
+        card.style.animationDelay = `${i * 0.08}s`;
+
+        const dietBadge = recipe.diet === "veg"
+            ? `<span class="badge veg">Vegetarian</span>`
+            : `<span class="badge non-veg">Non-vegetarian</span>`;
+
+        const healthBadge = recipe.healthy
+            ? `<span class="badge healthy">Healthy</span>`
+            : `<span class="badge indulgent">Indulgent</span>`;
+
+        const saved = isFavorite(recipe);
+
+        card.innerHTML = `
+            <button class="fav-btn ${saved ? 'saved' : ''}" data-name="${esc(recipe.name)}">
+                ${saved ? "♥" : "♡"}
+            </button>
+            <div class="card-badges">
+                ${dietBadge}
+                ${healthBadge}
+            </div>
+            <h2>${esc(recipe.name)}</h2>
+            <p class="meta">${esc(recipe.total_time)} · ${esc(kcalPerServing(recipe))}</p>
+            <p class="preview">${esc(recipe.description || "")}</p>
+            <span class="view-btn">Read full recipe</span>
+        `;
+
+        card.querySelector(".fav-btn").onclick = (e) => toggleFavorite(recipe, e);
+        card.onclick = () => openRecipeModal(recipe);
+        output.appendChild(card);
+    });
+}
+
+// Sends a POST request, then shows the results or the error message.
+function fetchRecipes(url, params) {
+    const output = document.getElementById("result");
+    const loading = document.getElementById("loading");
+
+    output.innerHTML = "";
+    loading.classList.remove("hidden");
+
+    return fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(params)
+    })
+    .then(res => res.json())
+    .then(data => {
+        loading.classList.add("hidden");
+        if (data.error) {
+            output.innerHTML = `<p class="error">${esc(data.error)}</p>`;
+            return;
+        }
+        showRecipes(data.recipes);
+    })
+    .catch(() => {
+        loading.classList.add("hidden");
+        output.innerHTML = `<p class="error">Could not reach the server. Run <code>python app.py</code> first.</p>`;
+    });
+}
+
+function getFilters() {
+    const diet = document.getElementById("dietFilter").value;
+    const healthy = document.getElementById("healthyFilter").value;
+    return { diet, healthy };
+}
+
+// Search by one ingredient
+function generate() {
+    const item = document.getElementById("itemInput").value.trim();
+    if (item === "") {
+        document.getElementById("result").innerHTML = `<p class="error">Please enter an ingredient.</p>`;
+        return;
+    }
+    fetchRecipes("/get_recipe", { item, ...getFilters() });
+}
+
+// Search by everything the user has at home
+function findWithWhatIHave() {
+    const items = document.getElementById("haveInput").value.trim();
+    if (items === "") {
+        document.getElementById("result").innerHTML = `<p class="error">Type the items you have, separated by commas.</p>`;
+        return;
+    }
+    fetchRecipes("/what_can_i_make", { items, ...getFilters() });
+}
+
+// ---------- Quantity scaling ----------
+const NICE_FRACTIONS = [[1/4, "1/4"], [1/3, "1/3"], [1/2, "1/2"], [2/3, "2/3"], [3/4, "3/4"]];
+
+// Turns a decimal back into text like "1 1/2" or "2/3"
+function formatQuantity(n) {
+    const whole = Math.floor(n);
+    const frac = n - whole;
+    let fracText = "";
+    if (frac > 0.01) {
+        const match = NICE_FRACTIONS.find(([value]) => Math.abs(value - frac) < 0.05);
+        fracText = match ? match[1] : frac.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+    }
+    if (whole === 0) return fracText || "0";
+    return fracText ? `${whole} ${fracText}` : `${whole}`;
+}
+
+// Multiplies every number in an amount, e.g. "1/2 tsp" x2 -> "1 tsp"
+function scaleAmount(amount, factor) {
+    return amount.replace(/\d+\/\d+|\d*\.\d+|\d+/g, (token) => {
+        const value = token.includes("/")
+            ? Number(token.split("/")[0]) / Number(token.split("/")[1])
+            : parseFloat(token);
+        return formatQuantity(value * factor);
+    });
+}
+
+// Builds the ingredient list. Ingredients are stored as "Name - amount".
+function ingredientItems(recipe, servings) {
+    return (recipe.ingredients || []).map(text => {
+        const index = text.indexOf(" - ");
+        if (index === -1) return `<li>${esc(text)}</li>`;
+        const name = text.slice(0, index);
+        const amount = text.slice(index + 3);
+        return `<li><strong>${esc(name)}</strong> - ${esc(scaleAmount(amount, servings))}</li>`;
+    }).join("");
+}
+
+function changeServings(value) {
+    currentServings = Number(value);
+    document.getElementById("ingredientsList").innerHTML = ingredientItems(currentModalRecipe, currentServings);
+    document.getElementById("servingsStat").textContent = currentServings;
+}
+
+// ---------- Recipe modal ----------
+function openRecipeModal(recipe) {
+    currentModalRecipe = recipe;
+    currentServings = 1;
+
+    const stepsHtml = (recipe.steps || []).map(s => {
+        const text = typeof s === "string" ? s : s.text;
+        const time = (typeof s === "object" && s.time)
+            ? `<span class="step-time">${esc(s.time)}</span>` : "";
+        const stepNum = (typeof s === "object" && s.step) ? s.step : "";
+        return `<li><span class="step-num">${esc(stepNum)}</span><span class="step-text">${esc(text)}</span>${time}</li>`;
+    }).join("");
+
+    const dietLabel = recipe.diet === "veg" ? "Vegetarian" : "Non-vegetarian";
+    const healthLabel = recipe.healthy ? "Healthy" : "Indulgent";
+
+    document.getElementById("modalBody").innerHTML = `
+        <h2>${esc(recipe.name)}</h2>
+        <p class="modal-desc">${esc(recipe.description || "")}</p>
+        <div class="modal-badges">
+            <span class="badge ${recipe.diet === 'veg' ? 'veg' : 'non-veg'}">${dietLabel}</span>
+            <span class="badge ${recipe.healthy ? 'healthy' : 'indulgent'}">${healthLabel}</span>
+        </div>
+        <div class="modal-stats">
+            <div class="stat"><strong>Total</strong><p>${esc(recipe.total_time || "—")}</p></div>
+            <div class="stat"><strong>Calories</strong><p>${typeof recipe.calories === "number" ? recipe.calories + " kcal" : "—"}</p></div>
+            <div class="stat"><strong>Serves</strong><p id="servingsStat">1</p></div>
+        </div>
+        <div class="filter-group" style="max-width:220px; margin:18px 0 0;">
+            <label for="servingSelect">Cook for</label>
+            <select id="servingSelect" onchange="changeServings(this.value)">
+                <option value="1">1 person</option>
+                <option value="2">2 people</option>
+                <option value="3">3 people</option>
+            </select>
+        </div>
+        <h3>Ingredients</h3>
+        <ul id="ingredientsList" class="ingredients-list">${ingredientItems(recipe, 1)}</ul>
+        <h3>Method</h3>
+        <ol class="steps-list">${stepsHtml || "<li><span class='step-text'>No step-by-step method available for this recipe.</span></li>"}</ol>
+    `;
+
+    updateModalFavButton();
+    document.getElementById("recipeModal").classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+}
+
+function closeRecipeModal() {
+    currentModalRecipe = null;
+    document.getElementById("recipeModal").classList.add("hidden");
+    document.body.style.overflow = "";
+}
+
+// Init
+renderFavoritesSidebar();
+updateFavoriteCounts();
+</script>
+
+</body>
+</html>
